@@ -168,6 +168,14 @@ impl HighlightColorResolver {
                 {
                     return face;
                 }
+                if role == HighlightRole::Autosuggestion {
+                    // Show un-accepted suggestions like an editor's ghost text: dim gray,
+                    // rather than inheriting the normal face and looking like typed text.
+                    // fish_color_autosuggestion still takes precedence.
+                    let mut face = TextFace::terminal_default();
+                    face.fg = Color::Named { idx: 8 }; // brblack
+                    return face;
+                }
             }
             TextFace::terminal_default()
         };
@@ -2020,6 +2028,29 @@ mod tests {
         let command_face =
             parse_text_face_for_highlight(&vars.get(L!("fish_color_command")).unwrap()).unwrap();
         assert_eq!(face, command_face);
+    }
+
+    #[test]
+    #[serial]
+    fn test_resolve_autosuggestion_default() {
+        test_init();
+        let parser = &mut TestParser::new();
+        let vars = parser.vars();
+
+        let spec = HighlightSpec::with_fg(HighlightRole::Autosuggestion);
+
+        // Without a variable, autosuggestions are dim (brblack) rather than normal.
+        let face = HighlightColorResolver::resolve_spec_uncached(&spec, vars);
+        assert_eq!(face.fg, fish_color::Color::Named { idx: 8 });
+
+        // fish_color_autosuggestion still takes precedence.
+        vars.set(
+            L!("fish_color_autosuggestion"),
+            EnvSetMode::new(EnvMode::LOCAL, false),
+            vec![L!("red").into()],
+        );
+        let face = HighlightColorResolver::resolve_spec_uncached(&spec, vars);
+        assert_eq!(face.fg, fish_color::Color::Named { idx: 1 });
     }
 
     #[test]

@@ -113,3 +113,46 @@ explain 'ls -la'
 check --command make --status 2
 
 会返回 MOCK ANSWER，并在 $TMPDIR 生成报告，不会访问网络。
+
+
+已改好。原因是：你的环境里没有设置 fish_color_autosuggestion，而 fish 对未设置的颜色角色会回退到 Normal，所以补全建议和已输入的文本完全同色。文档里其实写的是 "muted gray"，但代码并没有提供这个默认值。
+
+===================================
+10.23
+===================================
+
+改动
+
+src/highlight/highlight.rs:171 — 当 fish_color_autosuggestion 未设置时，自动补全建议改用 brblack（ANSI 亮黑，即 VS Code 那种暗灰幽灵文本）：
+
+if role == HighlightRole::Autosuggestion {
+    // Show un-accepted suggestions like an editor's ghost text: dim gray,
+    // rather than inheriting the normal face and looking like typed text.
+    // fish_color_autosuggestion still takes precedence.
+    let mut face = TextFace::terminal_default();
+    face.fg = Color::Named { idx: 8 }; // brblack
+    return face;
+}
+
+同时加了单元测试 test_resolve_autosuggestion_defalack；设置了 fish_color_autosuggestion时用户的值优先。
+
+已验证：
+- cargo test --lib highlight:: — 9 个测试全部通过
+- cargo fmt -- --check、cargo clippy --lib — 无问
+- 已重新 cargo build，target/debug/fish 已包含改动
+
+生效方式
+
+- 重新启动 fish（或重新运行 target/debug/fish）即
+- 当前已打开的 shell 里想立刻看到效果，可以先执行 set -g fish_color_autosuggestion brblack。
+- 觉得颜色太深/太浅可以自己调，写进 ~/.config/fish/config.fish 持久化：
+
+fish
+set -g fish_color_autosuggestion brblack    # 默认暗灰（当前效果）
+set -g fish_color_autosuggestion 777777     # 更
+set -g fish_color_autosuggestion 666666     # 更深
+set -g fish_color_autosuggestion --dim      # 用终端 dim 属性变淡
+
+另外注意：测试驱动用 TERM=dumb，不会渲染幽灵文本，所以这个颜色改动无法通过 littlecheck/pexpect 做端到端断言，回归保障靠上面的单元测试。
+
+改动还没提交，如果你需要我提交可以说一声。
