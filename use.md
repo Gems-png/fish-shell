@@ -156,3 +156,81 @@ set -g fish_color_autosuggestion --dim      # 用终端 dim 属性变淡
 另外注意：测试驱动用 TERM=dumb，不会渲染幽灵文本，所以这个颜色改动无法通过 littlecheck/pexpect 做端到端断言，回归保障靠上面的单元测试。
 
 改动还没提交，如果你需要我提交可以说一声。
+
+===============
+10.23: 19.30
+
+你终端里跑的是系统自带的 fish 3.7.0（/usr/bin/fish），而 check/explain 只存在于这个仓库编译出来的 fish 4.9.3 里（share/functions/ 被内嵌进二进制）。所以系统 fish 自然找不到 check。
+
+我刚验证过：用新编译的 fish，你的 key 已经能正常工作：
+
+fish
+exec /home/hgj/fish-shell/target/debug/fish
+
+进入后 check、explain 都能直接用（它读取的仍是同一个 ~/.config/fish，所以 GLM_API_KEY 等配置照常生效）。我已实测 check --command false --status 1 能正常返回分析。
+
+关于 ROS 的 source install/setup.bash
+
+这条报错和 check 无关：fish 不能 source bash 脚本。两个办法：
+
+1. 先让 bash source，再 exec 进 fish（无需装东西）
+
+fish
+bash -c 'source ~/gc4-main/install/setup.bash && exec /home/hgj/fish-shell/target/debug/fish'
+
+2. 用 bass 插件（你系统里还没装 fisher/bass）
+
+fish
+# 先装 fisher，再装 bass
+curl -sL https://raw.githubusercontent.com/jorgebucaran/fisher/main/functions/fisher.fish | source
+fisher install edc/bass
+bass source ~/gc4-main/install/setup.bash
+
+顺带一提：如果你在新 fish 里遇到同样的失败命令，直接敲 check，它会把上一条命令（source install/setup.bash）和 $status 一起发给 GLM 分析，正好能指出这是 bash/fish 语法差异。
+
+想长期用这个版本？
+
+- 日常用可以先执行 cargo build --release，然后固定用 /home/hgj/fish-shell/target/release/fish（比 debug 快很多）。
+- 如果你确实需要系统 fish 3.7 也有这两个命令，那就要把函数复制到 ~/.config/fish/functions/，并改造 __fish_glm_ask 里依赖 fish 4.x 的 status list-files / __fish_data_with_directory（3.7 没有这些 API）。要的话我可以做这个兼容层，但更推荐直接用新 fish。
+
+新版本已经装好并设为默认了：
+
+~/.local/bin/fish               → fish 4.9.3（你刚编译的版本，含 check/explain）
+/usr/bin/fish                   → 系统 fish 3.7.0（待删除）
+
+你的 ~/.bashrc 里本来就把 ~/.local/bin 放在 PATH   fish 都会直接启动新版本。我已验证：
+
+- fish --version → 4.9.3-g4fcf0b8-dirty
+- fish -c 'check ...' 正常
+- 用你现有的 ~/.config/fish 做了一次交互式启动测试，配置和提示符都正常，check 可用
+
+当前已经开着的那个 3.7 会话，直接执行：
+
+fish
+exec fish
+
+就会切换到新版本（PATH 里新 fish 优先）。
+
+删除旧版
+
+卸载系统包需要 sudo 密码，我这边无法非交互执行，请你在会话里输入（! 开头会让结果回到对话中）：
+
+! sudo apt remove --purge fish fish-common
+
+已确认安全：
+
+- fish 和 fish-common 只互相依赖，没有其他包依赖它们
+- 你的登录 shell 是 /bin/bash，不是 fish，删掉不
+- 你的个人配置在 ~/.config/fish，不会被删
+
+删完后可以检查：
+
+fish
+which -a fish    # 应该只剩 /home/hgj/.local/bin/
+
+另外
+
+- 以后改了仓库代码，需要重新 cargo build --release 并重新 install -m 755 target/release/fish* ~/.local/bin/。
+- ROS 2 的 source install/setup.bash 在新 fish 里依然不能直接 source，还是用：
+fish
+bash -c 'source ~/gc4-main/install/setup.bash && exec fish'
